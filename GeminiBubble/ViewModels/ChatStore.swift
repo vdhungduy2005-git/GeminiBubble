@@ -7,6 +7,7 @@ enum AppSettingsKeys {
     static let assistantMode = "gemini_assistant_mode"
     static let showFloatingBubble = "show_floating_bubble"
     static let autoCopyShortcutReply = "auto_copy_shortcut_reply"
+    static let conciseShortcutReply = "concise_shortcut_reply"
     static let enableGoogleSearch = "enable_google_search"
     static let enableStreaming = "enable_streaming"
 }
@@ -58,6 +59,12 @@ final class ChatStore: ObservableObject {
         }
     }
 
+    @Published var conciseShortcutReply: Bool {
+        didSet {
+            UserDefaults.standard.set(conciseShortcutReply, forKey: AppSettingsKeys.conciseShortcutReply)
+        }
+    }
+
     @Published var enableGoogleSearch: Bool {
         didSet {
             UserDefaults.standard.set(enableGoogleSearch, forKey: AppSettingsKeys.enableGoogleSearch)
@@ -97,6 +104,12 @@ final class ChatStore: ObservableObject {
             self.autoCopyShortcutReply = true
         } else {
             self.autoCopyShortcutReply = UserDefaults.standard.bool(forKey: AppSettingsKeys.autoCopyShortcutReply)
+        }
+
+        if UserDefaults.standard.object(forKey: AppSettingsKeys.conciseShortcutReply) == nil {
+            self.conciseShortcutReply = true
+        } else {
+            self.conciseShortcutReply = UserDefaults.standard.bool(forKey: AppSettingsKeys.conciseShortcutReply)
         }
 
         if UserDefaults.standard.object(forKey: AppSettingsKeys.enableGoogleSearch) == nil {

@@ -71,6 +71,7 @@ struct SettingsView: View {
                     Toggle("Tìm kiếm Google thời gian thực", isOn: $store.enableGoogleSearch)
                     Toggle("Chế độ chữ chạy (Streaming)", isOn: $store.enableStreaming)
                     Toggle("Hiện bong bóng chat nổi trong app", isOn: $store.showFloatingBubble)
+                    Toggle("Phím tắt trả lời súc tích vừa khung", isOn: $store.conciseShortcutReply)
                     Toggle("Tự sao chép câu trả lời khi gọi từ Phím tắt", isOn: $store.autoCopyShortcutReply)
                 }
 
@@ -97,7 +98,7 @@ struct SettingsView: View {
                     HStack {
                         Text("Phiên bản")
                         Spacer()
-                        Text("v2.2 (hỗ trợ Album ảnh)")
+                        Text("v2.3 (Snippet gọn đẹp & Quick Look)")
                             .foregroundColor(.secondary)
                     }
                     .font(.footnote)

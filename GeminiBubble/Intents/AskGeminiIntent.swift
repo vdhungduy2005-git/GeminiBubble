@@ -1,20 +1,96 @@
 import AppIntents
 import Foundation
 import Photos
+import SwiftUI
 import UIKit
 
+private struct GeminiShortcutSnippetView: View {
+    let reply: String
+    let didCopy: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(.blue)
+                Text("Gemini Bubble")
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(.secondary)
+                Spacer()
+                if didCopy {
+                    Label("Đã sao chép", systemImage: "doc.on.doc")
+                        .font(.caption2)
+                        .foregroundColor(.green)
+                }
+            }
+
+            formattedText
+                .font(.system(size: 13.5))
+                .lineSpacing(2)
+                .foregroundColor(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+    }
+
+    @ViewBuilder
+    private var formattedText: some View {
+        let cleaned = cleanHeadings(reply)
+        if let attributed = try? AttributedString(
+            markdown: cleaned,
+            options: AttributedString.MarkdownParsingOptions(
+                interpretedSyntax: .inlineOnlyPreservingWhitespace
+            )
+        ) {
+            Text(attributed)
+        } else {
+            Text(cleaned)
+        }
+    }
+
+    private func cleanHeadings(_ raw: String) -> String {
+        raw
+            .components(separatedBy: "\n")
+            .map { line in
+                var trimmed = line
+                while trimmed.hasPrefix("#") {
+                    trimmed.removeFirst()
+                }
+                if trimmed.count != line.count {
+                    return "**\(trimmed.trimmingCharacters(in: .whitespaces))**"
+                }
+                return line
+            }
+            .joined(separator: "\n")
+    }
+}
+
 private enum GeminiIntentRunner {
-    static func run(question: String, images: [Data]) async -> String {
+    static func run(question: String, images: [Data]) async -> (reply: String, didCopy: Bool) {
         let apiKey = KeychainStore.loadAPIKey()
         guard !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return "Chưa có Gemini API Key. Hãy mở app Gemini Bubble → Cài đặt để nhập API Key trước."
+            return ("Chưa có Gemini API Key. Hãy mở app Gemini Bubble → Cài đặt để nhập API Key trước.", false)
         }
 
         let model = UserDefaults.standard.string(forKey: AppSettingsKeys.selectedModel) ?? "gemini-3.5-flash-lite"
         let modeRaw = UserDefaults.standard.string(forKey: AppSettingsKeys.assistantMode) ?? AssistantMode.general.rawValue
         let mode = AssistantMode(rawValue: modeRaw) ?? .general
         let customPrompt = UserDefaults.standard.string(forKey: AppSettingsKeys.systemPrompt) ?? ""
-        let systemPrompt = mode.resolvedSystemPrompt(customPrompt: customPrompt)
+        var systemPrompt = mode.resolvedSystemPrompt(customPrompt: customPrompt)
+
+        let conciseReply: Bool
+        if UserDefaults.standard.object(forKey: AppSettingsKeys.conciseShortcutReply) == nil {
+            conciseReply = true
+        } else {
+            conciseReply = UserDefaults.standard.bool(forKey: AppSettingsKeys.conciseShortcutReply)
+        }
+
+        if conciseReply {
+            systemPrompt += "\n\nLưu ý quan trọng: Câu trả lời đang hiển thị trong hộp thoại nhanh trên màn hình iPhone. Hãy trả lời thật súc tích, đi thẳng vào ý chính/kết quả trong khoảng 60-120 từ, dùng gạch đầu dòng ngắn gọn để đọc hết ngay trong 1 màn hình không bị cắt chữ."
+        }
 
         let shouldAutoCopy: Bool
         if UserDefaults.standard.object(forKey: AppSettingsKeys.autoCopyShortcutReply) == nil {
@@ -60,9 +136,9 @@ private enum GeminiIntentRunner {
                 }
             }
 
-            return reply
+            return (reply, shouldAutoCopy)
         } catch {
-            return error.localizedDescription
+            return (error.localizedDescription, false)
         }
     }
 
@@ -150,10 +226,13 @@ struct AskGeminiIntent: AppIntent {
     )
     var image: IntentFile?
 
-    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ShowsSnippetView {
         let images = image.map { [$0.data] } ?? []
-        let reply = await GeminiIntentRunner.run(question: question, images: images)
-        return .result(value: reply, dialog: IntentDialog(stringLiteral: reply))
+        let outcome = await GeminiIntentRunner.run(question: question, images: images)
+        return .result(
+            value: outcome.reply,
+            view: GeminiShortcutSnippetView(reply: outcome.reply, didCopy: outcome.didCopy)
+        )
     }
 }
 
@@ -178,10 +257,13 @@ struct AskGeminiWithImageIntent: AppIntent {
     )
     var question: String
 
-    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ShowsSnippetView {
         let rawImages = images.map { $0.data }
-        let reply = await GeminiIntentRunner.run(question: question, images: rawImages)
-        return .result(value: reply, dialog: IntentDialog(stringLiteral: reply))
+        let outcome = await GeminiIntentRunner.run(question: question, images: rawImages)
+        return .result(
+            value: outcome.reply,
+            view: GeminiShortcutSnippetView(reply: outcome.reply, didCopy: outcome.didCopy)
+        )
     }
 }
 
@@ -198,17 +280,20 @@ struct AskGeminiLatestPhotoIntent: AppIntent {
     )
     var question: String
 
-    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ShowsSnippetView {
         let fetched = await GeminiIntentRunner.fetchLatestPhotoFromAlbum()
         if let err = fetched.errorMessage {
-            return .result(value: err, dialog: IntentDialog(stringLiteral: err))
+            return .result(value: err, view: GeminiShortcutSnippetView(reply: err, didCopy: false))
         }
         guard let photoData = fetched.data else {
             let msg = "Không đọc được dữ liệu ảnh mới nhất trong Album."
-            return .result(value: msg, dialog: IntentDialog(stringLiteral: msg))
+            return .result(value: msg, view: GeminiShortcutSnippetView(reply: msg, didCopy: false))
         }
-        let reply = await GeminiIntentRunner.run(question: question, images: [photoData])
-        return .result(value: reply, dialog: IntentDialog(stringLiteral: reply))
+        let outcome = await GeminiIntentRunner.run(question: question, images: [photoData])
+        return .result(
+            value: outcome.reply,
+            view: GeminiShortcutSnippetView(reply: outcome.reply, didCopy: outcome.didCopy)
+        )
     }
 }
 
@@ -225,7 +310,7 @@ struct AskGeminiClipboardIntent: AppIntent {
     )
     var instruction: String
 
-    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ShowsSnippetView {
         let clipboardPayload: (text: String?, imageData: Data?) = await MainActor.run {
             if let image = UIPasteboard.general.image {
                 return (nil, ImageUtils.compressForGemini(image))
@@ -235,18 +320,24 @@ struct AskGeminiClipboardIntent: AppIntent {
         }
 
         if let imgData = clipboardPayload.imageData {
-            let reply = await GeminiIntentRunner.run(question: instruction, images: [imgData])
-            return .result(value: reply, dialog: IntentDialog(stringLiteral: reply))
+            let outcome = await GeminiIntentRunner.run(question: instruction, images: [imgData])
+            return .result(
+                value: outcome.reply,
+                view: GeminiShortcutSnippetView(reply: outcome.reply, didCopy: outcome.didCopy)
+            )
         }
 
         if let copiedText = clipboardPayload.text, !copiedText.isEmpty {
             let combinedQuestion = "\(instruction)\n\nNội dung đã sao chép:\n\(copiedText)"
-            let reply = await GeminiIntentRunner.run(question: combinedQuestion, images: [])
-            return .result(value: reply, dialog: IntentDialog(stringLiteral: reply))
+            let outcome = await GeminiIntentRunner.run(question: combinedQuestion, images: [])
+            return .result(
+                value: outcome.reply,
+                view: GeminiShortcutSnippetView(reply: outcome.reply, didCopy: outcome.didCopy)
+            )
         }
 
         let emptyMsg = "Bộ nhớ tạm (Clipboard) hiện đang trống. Hãy sao chép một đoạn chữ hoặc hình ảnh trước rồi gọi lại phím tắt."
-        return .result(value: emptyMsg, dialog: IntentDialog(stringLiteral: emptyMsg))
+        return .result(value: emptyMsg, view: GeminiShortcutSnippetView(reply: emptyMsg, didCopy: false))
     }
 }
 
