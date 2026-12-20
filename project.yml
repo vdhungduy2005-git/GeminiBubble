@@ -1,0 +1,42 @@
+name: GeminiBubble
+options:
+  bundleIdPrefix: com.geminibubble
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    SUPPORTS_MACCATALYST: NO
+
+targets:
+  GeminiBubble:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: GeminiBubble
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.geminibubble.app
+        INFOPLIST_FILE: GeminiBubble/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: ""
+        DEVELOPMENT_TEAM: ""
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+schemes:
+  GeminiBubble:
+    build:
+      targets:
+        GeminiBubble: all
+    run:
+      config: Debug
+    archive:
+      config: Release
