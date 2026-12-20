@@ -46,6 +46,7 @@ struct FloatingChatBubbleOverlay: View {
                 }
             }
         }
+        .ignoresSafeArea(.keyboard)
     }
 
     private func bubbleButton(in containerSize: CGSize) -> some View {

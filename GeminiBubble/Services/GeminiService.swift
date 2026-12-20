@@ -27,6 +27,8 @@ final class GeminiService {
     static let shared = GeminiService()
 
     private let session: URLSession
+    private let stateLock = NSLock()
+    private var streamingDeniedKey: String?
 
     private init() {
         let config = URLSessionConfiguration.default
@@ -61,7 +63,7 @@ final class GeminiService {
                 contents: contents,
                 useGoogleSearch: enableGoogleSearch
             )
-        } catch let GeminiError.apiError(message) where enableGoogleSearch && isSearchToolUnsupported(message) {
+        } catch GeminiError.apiError where enableGoogleSearch {
             return try await performRequest(
                 url: url,
                 apiKey: trimmedKey,
@@ -87,9 +89,23 @@ final class GeminiService {
             throw GeminiError.missingAPIKey
         }
 
-        let url = try buildURL(model: model, streaming: true)
         let contents = buildContents(from: messages)
         let systemInstruction = buildSystemInstruction(from: systemPrompt)
+
+        let skipStreaming = isStreamingDenied(for: trimmedKey)
+        if skipStreaming {
+            let reply = try await fallbackToNonStreaming(
+                model: model,
+                apiKey: trimmedKey,
+                systemInstruction: systemInstruction,
+                contents: contents,
+                enableGoogleSearch: enableGoogleSearch
+            )
+            await onPartial(reply)
+            return reply
+        }
+
+        let url = try buildURL(model: model, streaming: true)
 
         do {
             return try await performStreamRequest(
@@ -100,14 +116,80 @@ final class GeminiService {
                 useGoogleSearch: enableGoogleSearch,
                 onPartial: onPartial
             )
-        } catch let GeminiError.apiError(message) where enableGoogleSearch && isSearchToolUnsupported(message) {
-            return try await performStreamRequest(
-                url: url,
-                apiKey: trimmedKey,
+        } catch let GeminiError.apiError(streamError) {
+            let lowerError = streamError.lowercased()
+            let isPermissionIssue = lowerError.contains("permission") || lowerError.contains("denied")
+
+            if enableGoogleSearch && !isPermissionIssue {
+                if let noSearchStream = try? await performStreamRequest(
+                    url: url,
+                    apiKey: trimmedKey,
+                    systemInstruction: systemInstruction,
+                    contents: contents,
+                    useGoogleSearch: false,
+                    onPartial: onPartial
+                ) {
+                    return noSearchStream
+                }
+            }
+
+            // Fallback to standard non-streaming generateContent if streamGenerateContent is denied
+            do {
+                let reply = try await fallbackToNonStreaming(
+                    model: model,
+                    apiKey: trimmedKey,
+                    systemInstruction: systemInstruction,
+                    contents: contents,
+                    enableGoogleSearch: enableGoogleSearch
+                )
+                if isPermissionIssue {
+                    markStreamingDenied(for: trimmedKey)
+                }
+                await onPartial(reply)
+                return reply
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                throw GeminiError.apiError(streamError)
+            }
+        }
+    }
+
+    private func isStreamingDenied(for key: String) -> Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return streamingDeniedKey == key
+    }
+
+    private func markStreamingDenied(for key: String) {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        streamingDeniedKey = key
+    }
+
+    private func fallbackToNonStreaming(
+        model: String,
+        apiKey: String,
+        systemInstruction: GeminiContent,
+        contents: [GeminiContent],
+        enableGoogleSearch: Bool
+    ) async throws -> String {
+        let nonStreamURL = try buildURL(model: model, streaming: false)
+        do {
+            return try await performRequest(
+                url: nonStreamURL,
+                apiKey: apiKey,
                 systemInstruction: systemInstruction,
                 contents: contents,
-                useGoogleSearch: false,
-                onPartial: onPartial
+                useGoogleSearch: enableGoogleSearch
+            )
+        } catch GeminiError.apiError where enableGoogleSearch {
+            return try await performRequest(
+                url: nonStreamURL,
+                apiKey: apiKey,
+                systemInstruction: systemInstruction,
+                contents: contents,
+                useGoogleSearch: false
             )
         }
     }
