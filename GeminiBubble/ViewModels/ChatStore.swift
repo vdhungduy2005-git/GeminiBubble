@@ -8,6 +8,7 @@ enum AppSettingsKeys {
     static let showFloatingBubble = "show_floating_bubble"
     static let autoCopyShortcutReply = "auto_copy_shortcut_reply"
     static let enableGoogleSearch = "enable_google_search"
+    static let enableStreaming = "enable_streaming"
 }
 
 @MainActor
@@ -63,6 +64,12 @@ final class ChatStore: ObservableObject {
         }
     }
 
+    @Published var enableStreaming: Bool {
+        didSet {
+            UserDefaults.standard.set(enableStreaming, forKey: AppSettingsKeys.enableStreaming)
+        }
+    }
+
     private let sessionsURL: URL
     private var mainStreamTask: Task<Void, Never>?
     private var quickStreamTask: Task<Void, Never>?
@@ -96,6 +103,12 @@ final class ChatStore: ObservableObject {
             self.enableGoogleSearch = true
         } else {
             self.enableGoogleSearch = UserDefaults.standard.bool(forKey: AppSettingsKeys.enableGoogleSearch)
+        }
+
+        if UserDefaults.standard.object(forKey: AppSettingsKeys.enableStreaming) == nil {
+            self.enableStreaming = false
+        } else {
+            self.enableStreaming = UserDefaults.standard.bool(forKey: AppSettingsKeys.enableStreaming)
         }
 
         loadSessions()
@@ -182,6 +195,7 @@ final class ChatStore: ObservableObject {
         let currentModel = selectedModel
         let currentPrompt = effectiveSystemPrompt
         let currentSearch = enableGoogleSearch
+        let currentStreaming = enableStreaming
 
         saveSessions()
 
@@ -205,7 +219,8 @@ final class ChatStore: ObservableObject {
                     apiKey: currentKey,
                     model: currentModel,
                     systemPrompt: currentPrompt,
-                    enableGoogleSearch: currentSearch
+                    enableGoogleSearch: currentSearch,
+                    useStreaming: currentStreaming
                 ) { [weak self] partialText in
                     guard let self else { return }
                     self.isWaitingFirstToken = false
@@ -260,6 +275,7 @@ final class ChatStore: ObservableObject {
         let currentModel = selectedModel
         let currentPrompt = effectiveSystemPrompt
         let currentSearch = enableGoogleSearch
+        let currentStreaming = enableStreaming
 
         isQuickBubbleSending = true
         isQuickBubbleWaitingFirstToken = true
@@ -280,7 +296,8 @@ final class ChatStore: ObservableObject {
                     apiKey: currentKey,
                     model: currentModel,
                     systemPrompt: currentPrompt,
-                    enableGoogleSearch: currentSearch
+                    enableGoogleSearch: currentSearch,
+                    useStreaming: currentStreaming
                 ) { [weak self] partialText in
                     guard let self else { return }
                     self.isQuickBubbleWaitingFirstToken = false

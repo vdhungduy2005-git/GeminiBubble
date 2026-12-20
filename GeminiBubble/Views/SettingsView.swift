@@ -69,6 +69,7 @@ struct SettingsView: View {
 
                 Section("Tính năng thông minh") {
                     Toggle("Tìm kiếm Google thời gian thực", isOn: $store.enableGoogleSearch)
+                    Toggle("Chế độ chữ chạy (Streaming)", isOn: $store.enableStreaming)
                     Toggle("Hiện bong bóng chat nổi trong app", isOn: $store.showFloatingBubble)
                     Toggle("Tự sao chép câu trả lời khi gọi từ Phím tắt", isOn: $store.autoCopyShortcutReply)
                 }
@@ -90,6 +91,15 @@ struct SettingsView: View {
                     .padding(.vertical, 4)
                 } header: {
                     Text("Gọi Gemini nổi ngoài màn hình")
+                }
+                Section {
+                    HStack {
+                        Text("Phiên bản")
+                        Spacer()
+                        Text("v2.1 (generateContent mặc định)")
+                            .foregroundColor(.secondary)
+                    }
+                    .font(.footnote)
                 }
             }
             .navigationTitle("Cài đặt")

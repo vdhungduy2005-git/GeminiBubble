@@ -51,27 +51,17 @@ final class GeminiService {
             throw GeminiError.missingAPIKey
         }
 
-        let url = try buildURL(model: model, streaming: false)
+        let modelName = normalizedModelName(model)
         let contents = buildContents(from: messages)
         let systemInstruction = buildSystemInstruction(from: systemPrompt)
 
-        do {
-            return try await performRequest(
-                url: url,
-                apiKey: trimmedKey,
-                systemInstruction: systemInstruction,
-                contents: contents,
-                useGoogleSearch: enableGoogleSearch
-            )
-        } catch GeminiError.apiError where enableGoogleSearch {
-            return try await performRequest(
-                url: url,
-                apiKey: trimmedKey,
-                systemInstruction: systemInstruction,
-                contents: contents,
-                useGoogleSearch: false
-            )
-        }
+        return try await executeNonStreamingWithFallbacks(
+            modelName: modelName,
+            apiKey: trimmedKey,
+            systemInstruction: systemInstruction,
+            contents: contents,
+            enableGoogleSearch: enableGoogleSearch
+        )
     }
 
     // MARK: - Streaming SSE (Chat & Floating Bubble)
@@ -82,6 +72,7 @@ final class GeminiService {
         model: String,
         systemPrompt: String,
         enableGoogleSearch: Bool = true,
+        useStreaming: Bool = false,
         onPartial: @escaping @MainActor (String) -> Void
     ) async throws -> String {
         let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -89,13 +80,13 @@ final class GeminiService {
             throw GeminiError.missingAPIKey
         }
 
+        let modelName = normalizedModelName(model)
         let contents = buildContents(from: messages)
         let systemInstruction = buildSystemInstruction(from: systemPrompt)
 
-        let skipStreaming = isStreamingDenied(for: trimmedKey)
-        if skipStreaming {
-            let reply = try await fallbackToNonStreaming(
-                model: model,
+        if !useStreaming || isStreamingDenied(for: trimmedKey) {
+            let reply = try await executeNonStreamingWithFallbacks(
+                modelName: modelName,
                 apiKey: trimmedKey,
                 systemInstruction: systemInstruction,
                 contents: contents,
@@ -105,11 +96,12 @@ final class GeminiService {
             return reply
         }
 
-        let url = try buildURL(model: model, streaming: true)
+        let url = try buildURL(modelName: modelName, streaming: true)
 
         do {
             return try await performStreamRequest(
                 url: url,
+                modelName: modelName,
                 apiKey: trimmedKey,
                 systemInstruction: systemInstruction,
                 contents: contents,
@@ -118,40 +110,21 @@ final class GeminiService {
             )
         } catch let GeminiError.apiError(streamError) {
             let lowerError = streamError.lowercased()
-            let isPermissionIssue = lowerError.contains("permission") || lowerError.contains("denied")
+            let isPermissionIssue = lowerError.contains("permission") || lowerError.contains("denied") || lowerError.contains("403")
 
-            if enableGoogleSearch && !isPermissionIssue {
-                if let noSearchStream = try? await performStreamRequest(
-                    url: url,
-                    apiKey: trimmedKey,
-                    systemInstruction: systemInstruction,
-                    contents: contents,
-                    useGoogleSearch: false,
-                    onPartial: onPartial
-                ) {
-                    return noSearchStream
-                }
+            if isPermissionIssue {
+                markStreamingDenied(for: trimmedKey)
             }
 
-            // Fallback to standard non-streaming generateContent if streamGenerateContent is denied
-            do {
-                let reply = try await fallbackToNonStreaming(
-                    model: model,
-                    apiKey: trimmedKey,
-                    systemInstruction: systemInstruction,
-                    contents: contents,
-                    enableGoogleSearch: enableGoogleSearch
-                )
-                if isPermissionIssue {
-                    markStreamingDenied(for: trimmedKey)
-                }
-                await onPartial(reply)
-                return reply
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                throw GeminiError.apiError(streamError)
-            }
+            let reply = try await executeNonStreamingWithFallbacks(
+                modelName: modelName,
+                apiKey: trimmedKey,
+                systemInstruction: systemInstruction,
+                contents: contents,
+                enableGoogleSearch: enableGoogleSearch
+            )
+            await onPartial(reply)
+            return reply
         }
     }
 
@@ -167,26 +140,56 @@ final class GeminiService {
         streamingDeniedKey = key
     }
 
-    private func fallbackToNonStreaming(
-        model: String,
+    private func executeNonStreamingWithFallbacks(
+        modelName: String,
         apiKey: String,
         systemInstruction: GeminiContent,
         contents: [GeminiContent],
         enableGoogleSearch: Bool
     ) async throws -> String {
-        let nonStreamURL = try buildURL(model: model, streaming: false)
+        let headerURL = try buildURL(modelName: modelName, streaming: false)
         do {
             return try await performRequest(
-                url: nonStreamURL,
+                url: headerURL,
+                modelName: modelName,
                 apiKey: apiKey,
+                sendKeyInHeader: true,
                 systemInstruction: systemInstruction,
                 contents: contents,
                 useGoogleSearch: enableGoogleSearch
             )
         } catch GeminiError.apiError where enableGoogleSearch {
+            // Retry without Google Search tool first
+            do {
+                return try await performRequest(
+                    url: headerURL,
+                    modelName: modelName,
+                    apiKey: apiKey,
+                    sendKeyInHeader: true,
+                    systemInstruction: systemInstruction,
+                    contents: contents,
+                    useGoogleSearch: false
+                )
+            } catch let GeminiError.apiError(noSearchErr) where noSearchErr.lowercased().contains("permission") || noSearchErr.contains("403") {
+                // Final fallback: pass API key as query parameter (?key=...)
+                let queryURL = try buildURL(modelName: modelName, streaming: false, queryAPIKey: apiKey)
+                return try await performRequest(
+                    url: queryURL,
+                    modelName: modelName,
+                    apiKey: apiKey,
+                    sendKeyInHeader: false,
+                    systemInstruction: systemInstruction,
+                    contents: contents,
+                    useGoogleSearch: false
+                )
+            }
+        } catch let GeminiError.apiError(errMsg) where errMsg.lowercased().contains("permission") || errMsg.contains("403") {
+            let queryURL = try buildURL(modelName: modelName, streaming: false, queryAPIKey: apiKey)
             return try await performRequest(
-                url: nonStreamURL,
+                url: queryURL,
+                modelName: modelName,
                 apiKey: apiKey,
+                sendKeyInHeader: false,
                 systemInstruction: systemInstruction,
                 contents: contents,
                 useGoogleSearch: false
@@ -196,14 +199,23 @@ final class GeminiService {
 
     // MARK: - Helpers
 
-    private func buildURL(model: String, streaming: Bool) throws -> URL {
-        let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        let modelName = trimmedModel.isEmpty ? "gemini-3.5-flash-lite" : trimmedModel
+    private func normalizedModelName(_ model: String) -> String {
+        let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "gemini-3.5-flash-lite" : trimmed
+    }
+
+    private func buildURL(modelName: String, streaming: Bool, queryAPIKey: String? = nil) throws -> URL {
         guard let encodedModel = modelName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else {
             throw GeminiError.invalidURL
         }
         let endpoint = streaming ? "streamGenerateContent?alt=sse" : "generateContent"
-        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(encodedModel):\(endpoint)") else {
+        var urlString = "https://generativelanguage.googleapis.com/v1beta/models/\(encodedModel):\(endpoint)"
+        if let queryAPIKey,
+           let encodedKey = queryAPIKey.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+            let separator = urlString.contains("?") ? "&" : "?"
+            urlString += "\(separator)key=\(encodedKey)"
+        }
+        guard let url = URL(string: urlString) else {
             throw GeminiError.invalidURL
         }
         return url
@@ -225,7 +237,9 @@ final class GeminiService {
 
     private func buildContents(from messages: [ChatMessage]) -> [GeminiContent] {
         let validMessages = messages.filter { !$0.isError }
-        return validMessages.compactMap { msg in
+        var result: [GeminiContent] = []
+
+        for msg in validMessages {
             var parts: [GeminiPart] = []
 
             if let imageData = msg.imageData {
@@ -273,19 +287,29 @@ final class GeminiService {
                 )
             }
 
-            guard !parts.isEmpty else { return nil }
-            return GeminiContent(role: msg.role.rawValue, parts: parts)
-        }
-    }
+            guard !parts.isEmpty else { continue }
 
-    private func isSearchToolUnsupported(_ message: String) -> Bool {
-        let lower = message.lowercased()
-        return lower.contains("google_search") || lower.contains("search grounding") || lower.contains("tools")
+            // Coalesce consecutive turns with the same role (e.g. retries after failed requests)
+            if let last = result.last, last.role == msg.role.rawValue {
+                result[result.count - 1] = GeminiContent(role: msg.role.rawValue, parts: last.parts + parts)
+            } else {
+                result.append(GeminiContent(role: msg.role.rawValue, parts: parts))
+            }
+        }
+
+        // Ensure conversation starts with a user turn
+        while result.first?.role == ChatRole.model.rawValue {
+            result.removeFirst()
+        }
+
+        return result
     }
 
     private func performRequest(
         url: URL,
+        modelName: String,
         apiKey: String,
+        sendKeyInHeader: Bool,
         systemInstruction: GeminiContent,
         contents: [GeminiContent],
         useGoogleSearch: Bool
@@ -299,7 +323,9 @@ final class GeminiService {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+        if sendKeyInHeader {
+            request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+        }
         request.httpBody = try JSONEncoder().encode(requestBody)
 
         let data: Data
@@ -317,10 +343,10 @@ final class GeminiService {
         if let httpResponse = response as? HTTPURLResponse,
            !(200...299).contains(httpResponse.statusCode) {
             if let errorEnvelope = try? JSONDecoder().decode(GeminiErrorEnvelope.self, from: data) {
-                throw GeminiError.apiError(errorEnvelope.error.message)
+                throw GeminiError.apiError("[\(httpResponse.statusCode) | \(modelName) | generateContent] \(errorEnvelope.error.message)")
             }
             let rawText = String(data: data, encoding: .utf8) ?? "HTTP \(httpResponse.statusCode)"
-            throw GeminiError.apiError(rawText)
+            throw GeminiError.apiError("[\(httpResponse.statusCode) | \(modelName) | generateContent] \(rawText)")
         }
 
         let decoded = try JSONDecoder().decode(GeminiGenerateResponse.self, from: data)
@@ -342,6 +368,7 @@ final class GeminiService {
 
     private func performStreamRequest(
         url: URL,
+        modelName: String,
         apiKey: String,
         systemInstruction: GeminiContent,
         contents: [GeminiContent],
@@ -380,10 +407,10 @@ final class GeminiService {
                 if errorData.count >= 16_384 { break }
             }
             if let errorEnvelope = try? JSONDecoder().decode(GeminiErrorEnvelope.self, from: errorData) {
-                throw GeminiError.apiError(errorEnvelope.error.message)
+                throw GeminiError.apiError("[\(httpResponse.statusCode) | \(modelName) | stream] \(errorEnvelope.error.message)")
             }
             let rawText = String(data: errorData, encoding: .utf8) ?? "HTTP \(httpResponse.statusCode)"
-            throw GeminiError.apiError(rawText)
+            throw GeminiError.apiError("[\(httpResponse.statusCode) | \(modelName) | stream] \(rawText)")
         }
 
         var accumulatedText = ""
