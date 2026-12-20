@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-ipa:
     runs-on: macos-15
@@ -50,3 +53,15 @@ jobs:
           name: GeminiBubble-IPA
           path: GeminiBubble.ipa
           retention-days: 30
+
+      - name: Publish IPA to Latest GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest GeminiBubble.ipa --clobber
+          else
+            gh release create latest GeminiBubble.ipa \
+              --title "Gemini Bubble (Latest)" \
+              --notes "Bản build mới nhất của Gemini Bubble (.ipa unsigned) cho iOS 16+. Tải file GeminiBubble.ipa về và cài đặt bằng KSign, SideStore, AltStore hoặc Sideloadly."
+          fi
