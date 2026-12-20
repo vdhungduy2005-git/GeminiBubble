@@ -52,31 +52,44 @@ struct SettingsView: View {
                         .foregroundColor(.secondary)
                 }
 
-                Section("Tính cách trợ lý (System Prompt)") {
+                Section {
+                    Picker("Chế độ chuyên gia", selection: $store.assistantMode) {
+                        ForEach(AssistantMode.allCases) { mode in
+                            Label(mode.title, systemImage: mode.iconName).tag(mode)
+                        }
+                    }
+
                     TextEditor(text: $store.systemPrompt)
                         .frame(minHeight: 80)
+                } header: {
+                    Text("Chế độ trợ lý & System Prompt tùy chỉnh")
+                } footer: {
+                    Text("Ô văn bản trên sẽ được áp dụng khi bạn chọn chế độ \"Tùy chỉnh\".")
                 }
 
-                Section("Bong bóng chat & Phím tắt mọi ứng dụng") {
+                Section("Tính năng thông minh") {
+                    Toggle("Tìm kiếm Google thời gian thực", isOn: $store.enableGoogleSearch)
                     Toggle("Hiện bong bóng chat nổi trong app", isOn: $store.showFloatingBubble)
                     Toggle("Tự sao chép câu trả lời khi gọi từ Phím tắt", isOn: $store.autoCopyShortcutReply)
                 }
 
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Cách gọi Gemini nổi trên MỌI ứng dụng (Zalo, Facebook, Safari...):")
+                        Text("3 phím tắt có sẵn để gắn vào AssistiveTouch hoặc Chạm mặt lưng:")
                             .font(.subheadline.weight(.semibold))
 
-                        Text("1. Vào Cài đặt iPhone → Trợ năng → Cảm ứng → Chạm vào mặt sau (Back Tap).")
-                        Text("2. Chọn Chạm hai lần (hoặc Chạm ba lần).")
-                        Text("3. Kéo xuống mục Phím tắt (Shortcuts) → chọn \"Hỏi Gemini\".")
-                        Text("4. Từ nay đang dùng bất kỳ app nào, chỉ cần gõ 2 lần mặt lưng iPhone là khung hỏi Gemini bật nổi ngay trên màn hình!")
+                        Text("• \"Hỏi Gemini\": nhập câu hỏi (tùy chọn kèm ảnh) ngay trên mọi app.")
+                        Text("• \"Hỏi Gemini bằng ảnh\": gửi ảnh hoặc ảnh chụp màn hình để phân tích.")
+                        Text("• \"Hỏi Gemini từ bộ nhớ tạm\": tự động lấy chữ hoặc ảnh bạn vừa Copy để hỏi 1 chạm!")
+
+                        Text("Vào Cài đặt iPhone → Trợ năng → Cảm ứng → AssistiveTouch (hoặc Chạm mặt sau) để gán phím tắt.")
+                            .padding(.top, 2)
                     }
                     .font(.footnote)
                     .foregroundColor(.secondary)
                     .padding(.vertical, 4)
                 } header: {
-                    Text("Mẹo gọi nhanh giống bong bóng Android")
+                    Text("Gọi Gemini nổi ngoài màn hình")
                 }
             }
             .navigationTitle("Cài đặt")

@@ -22,6 +22,12 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Gemini Bubble cần quyền truy cập Camera để bạn chụp ảnh và gửi cho Gemini phân tích.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Gemini Bubble cần quyền truy cập Micro để bạn hỏi AI bằng giọng nói.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Gemini Bubble cần quyền nhận dạng giọng nói để chuyển lời nói tiếng Việt thành văn bản.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

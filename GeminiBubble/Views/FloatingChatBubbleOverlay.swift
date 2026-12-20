@@ -1,13 +1,18 @@
+import PhotosUI
 import SwiftUI
+import UIKit
 
 struct FloatingChatBubbleOverlay: View {
     @EnvironmentObject private var store: ChatStore
+    @EnvironmentObject private var voice: VoiceManager
 
     @State private var isExpanded = false
     @State private var bubblePosition: CGPoint = .zero
     @State private var hasInitializedPosition = false
     @State private var dragOffset: CGSize = .zero
     @State private var quickInput: String = ""
+    @State private var quickPhotoItem: PhotosPickerItem?
+    @State private var quickImageData: Data?
 
     private let bubbleSize: CGFloat = 58
     private let edgePadding: CGFloat = 14
@@ -98,7 +103,7 @@ struct FloatingChatBubbleOverlay: View {
 
     private func floatingChatWindow(in containerSize: CGSize) -> some View {
         let cardWidth = min(containerSize.width - 28, 380)
-        let cardHeight = min(containerSize.height * 0.56, 460)
+        let cardHeight = min(containerSize.height * 0.58, 480)
 
         return VStack(spacing: 0) {
             HStack {
@@ -151,7 +156,7 @@ struct FloatingChatBubbleOverlay: View {
                                     )
                                 Text("Hỏi nhanh Gemini ngay tại đây")
                                     .font(.subheadline.weight(.medium))
-                                Text("Kéo thả bong bóng quanh màn hình như Messenger.")
+                                Text("Hỗ trợ chữ chạy trực tiếp, gửi ảnh và giọng nói.")
                                     .font(.caption)
                                     .foregroundColor(.secondary)
                                     .multilineTextAlignment(.center)
@@ -165,7 +170,7 @@ struct FloatingChatBubbleOverlay: View {
                             }
                         }
 
-                        if store.isQuickBubbleSending {
+                        if store.isQuickBubbleWaitingFirstToken {
                             TypingIndicatorView()
                                 .id("quick_typing")
                         }
@@ -173,50 +178,128 @@ struct FloatingChatBubbleOverlay: View {
                     .padding(12)
                 }
                 .onChange(of: store.quickBubbleMessages.count) { _ in
-                    if let lastID = store.quickBubbleMessages.last?.id {
-                        withAnimation {
-                            proxy.scrollTo(lastID, anchor: .bottom)
-                        }
-                    }
+                    scrollQuickToBottom(proxy: proxy)
+                }
+                .onChange(of: store.quickBubbleMessages.last?.text.count ?? 0) { _ in
+                    scrollQuickToBottom(proxy: proxy)
                 }
             }
 
             Divider()
 
-            HStack(spacing: 8) {
-                TextField("Hỏi nhanh Gemini...", text: $quickInput, axis: .vertical)
+            VStack(spacing: 6) {
+                if let imageData = quickImageData,
+                   let uiImage = UIImage(data: imageData) {
+                    HStack {
+                        ZStack(alignment: .topTrailing) {
+                            Image(uiImage: uiImage)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 54, height: 54)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                            Button {
+                                quickImageData = nil
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 16))
+                                    .foregroundColor(.white)
+                                    .background(Circle().fill(Color.black.opacity(0.65)))
+                            }
+                            .offset(x: 5, y: -5)
+                        }
+                        Text("Đã chọn ảnh")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.top, 6)
+                }
+
+                HStack(spacing: 6) {
+                    PhotosPicker(selection: $quickPhotoItem, matching: .images) {
+                        Image(systemName: "photo.on.rectangle")
+                            .font(.system(size: 19))
+                            .foregroundColor(.blue)
+                    }
+
+                    TextField(
+                        voice.isListening ? "Đang nghe..." : "Hỏi nhanh Gemini...",
+                        text: $quickInput,
+                        axis: .vertical
+                    )
                     .lineLimit(1...3)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 10)
                     .padding(.vertical, 8)
                     .background(Color(.tertiarySystemBackground))
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 
-                Button {
-                    let text = quickInput
-                    quickInput = ""
-                    Task {
-                        await store.sendQuickBubbleMessage(text)
+                    Button {
+                        voice.toggleListening { spoken in
+                            quickInput = spoken
+                        }
+                    } label: {
+                        Image(systemName: voice.isListening ? "waveform.circle.fill" : "mic.circle.fill")
+                            .font(.system(size: 27))
+                            .foregroundColor(voice.isListening ? .red : .secondary)
                     }
-                } label: {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: 30))
-                        .foregroundColor(
-                            quickInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.isQuickBubbleSending
-                            ? .gray
-                            : .blue
-                        )
+
+                    if store.isQuickBubbleSending {
+                        Button {
+                            store.stopQuickBubbleGenerating()
+                        } label: {
+                            Image(systemName: "stop.circle.fill")
+                                .font(.system(size: 28))
+                                .foregroundColor(.red)
+                        }
+                    } else {
+                        Button {
+                            if voice.isListening { voice.stopListening() }
+                            let text = quickInput
+                            let img = quickImageData
+                            quickInput = ""
+                            quickImageData = nil
+                            store.sendQuickBubbleMessage(text, imageData: img)
+                        } label: {
+                            let canQuickSend = !quickInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || quickImageData != nil
+                            Image(systemName: "arrow.up.circle.fill")
+                                .font(.system(size: 28))
+                                .foregroundColor(canQuickSend ? .blue : .gray)
+                        }
+                        .disabled(quickInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && quickImageData == nil)
+                    }
                 }
-                .disabled(
-                    quickInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.isQuickBubbleSending
-                )
+                .padding(10)
             }
-            .padding(10)
             .background(Color(.secondarySystemBackground))
+            .onChange(of: quickPhotoItem) { newItem in
+                guard let newItem else { return }
+                Task {
+                    if let data = try? await newItem.loadTransferable(type: Data.self) {
+                        let compressed = ImageUtils.compressDataForGemini(data)
+                        await MainActor.run {
+                            quickImageData = compressed
+                            quickPhotoItem = nil
+                        }
+                    }
+                }
+            }
         }
         .frame(width: cardWidth, height: cardHeight)
         .background(Color(.systemBackground))
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .shadow(color: .black.opacity(0.22), radius: 22, x: 0, y: 10)
         .padding(.bottom, 24)
+    }
+
+    private func scrollQuickToBottom(proxy: ScrollViewProxy) {
+        if store.isQuickBubbleWaitingFirstToken {
+            withAnimation {
+                proxy.scrollTo("quick_typing", anchor: .bottom)
+            }
+        } else if let lastID = store.quickBubbleMessages.last?.id {
+            proxy.scrollTo(lastID, anchor: .bottom)
+        }
     }
 }

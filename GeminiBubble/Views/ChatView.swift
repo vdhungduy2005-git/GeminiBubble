@@ -1,18 +1,30 @@
+import PhotosUI
 import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
 
 struct ChatView: View {
     @EnvironmentObject private var store: ChatStore
+    @EnvironmentObject private var voice: VoiceManager
     @Binding var selectedTab: Int
 
     @State private var inputText: String = ""
+    @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var selectedImageData: Data?
+    @State private var selectedAttachments: [ChatAttachment] = []
+    @State private var showCameraSheet = false
+    @State private var showFileImporter = false
+    @State private var fileErrorMessage: String?
     @State private var showHistorySheet = false
     @FocusState private var isInputFocused: Bool
 
+    private let maxAttachmentBytes = 15 * 1024 * 1024
+
     private let suggestedPrompts = [
-        "Giải thích ngắn gọn AI tạo sinh là gì?",
-        "Viết giúp mình email xin nghỉ phép lịch sự",
-        "Gợi ý thực đơn cơm tối nhanh trong 20 phút",
-        "Dịch câu này sang tiếng Anh tự nhiên"
+        "Giải thích ngắn gọn Docker và Kubernetes khác nhau thế nào?",
+        "Viết script Python đọc file JSON và lọc dữ liệu trùng",
+        "Hôm nay có tin công nghệ gì nổi bật?",
+        "Dịch đoạn tiếng Anh chuyên ngành sang tiếng Việt tự nhiên"
     ]
 
     var body: some View {
@@ -20,6 +32,21 @@ struct ChatView: View {
             VStack(spacing: 0) {
                 if !store.hasAPIKey {
                     missingKeyBanner
+                }
+
+                modeSelectorBar
+                Divider()
+
+                if let voiceErr = voice.errorMessage {
+                    statusWarningBanner(text: voiceErr) {
+                        voice.errorMessage = nil
+                    }
+                }
+
+                if let fileErr = fileErrorMessage {
+                    statusWarningBanner(text: fileErr) {
+                        fileErrorMessage = nil
+                    }
                 }
 
                 ScrollViewReader { proxy in
@@ -34,7 +61,7 @@ struct ChatView: View {
                                 emptyStateView
                             }
 
-                            if store.isSending {
+                            if store.isWaitingFirstToken {
                                 TypingIndicatorView()
                                     .id("typing_indicator")
                             }
@@ -48,7 +75,10 @@ struct ChatView: View {
                     .onChange(of: store.activeSession?.messages.count ?? 0) { _ in
                         scrollToBottom(proxy: proxy)
                     }
-                    .onChange(of: store.isSending) { _ in
+                    .onChange(of: store.activeSession?.messages.last?.text.count ?? 0) { _ in
+                        scrollToBottom(proxy: proxy)
+                    }
+                    .onChange(of: store.isWaitingFirstToken) { _ in
                         scrollToBottom(proxy: proxy)
                     }
                 }
@@ -69,6 +99,8 @@ struct ChatView: View {
 
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button {
+                        voice.stopSpeaking()
+                        voice.stopListening()
                         store.createNewSession()
                     } label: {
                         Image(systemName: "square.and.pencil")
@@ -78,7 +110,77 @@ struct ChatView: View {
             .sheet(isPresented: $showHistorySheet) {
                 historySheet
             }
+            .sheet(isPresented: $showCameraSheet) {
+                CameraPickerView { data in
+                    selectedImageData = data
+                }
+            }
+            .fileImporter(
+                isPresented: $showFileImporter,
+                allowedContentTypes: [
+                    .pdf,
+                    .plainText,
+                    .sourceCode,
+                    .json,
+                    .commaSeparatedText,
+                    .xml,
+                    .html,
+                    .data
+                ],
+                allowsMultipleSelection: false
+            ) { result in
+                handleFileImport(result)
+            }
+            .onChange(of: selectedPhotoItem) { newItem in
+                guard let newItem else { return }
+                Task {
+                    if let data = try? await newItem.loadTransferable(type: Data.self) {
+                        let compressed = ImageUtils.compressDataForGemini(data)
+                        await MainActor.run {
+                            selectedImageData = compressed
+                            selectedPhotoItem = nil
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    private var modeSelectorBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(AssistantMode.allCases) { mode in
+                    let isSelected = store.assistantMode == mode
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            store.assistantMode = mode
+                        }
+                    } label: {
+                        Label(mode.title, systemImage: mode.iconName)
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                            .foregroundColor(isSelected ? .white : .primary)
+                            .background(
+                                isSelected
+                                ? AnyShapeStyle(
+                                    LinearGradient(
+                                        colors: [.blue, .indigo],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
+                                )
+                                : AnyShapeStyle(Color(.secondarySystemBackground))
+                            )
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+        }
+        .background(Color(.systemBackground))
     }
 
     private var missingKeyBanner: some View {
@@ -98,9 +200,30 @@ struct ChatView: View {
         .background(Color.orange.opacity(0.14))
     }
 
+    private func statusWarningBanner(text: String, onDismiss: @escaping () -> Void) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.circle.fill")
+                .foregroundColor(.red)
+            Text(text)
+                .font(.caption)
+                .foregroundColor(.primary)
+            Spacer()
+            Button {
+                onDismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.bold))
+                    .foregroundColor(.secondary)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color.red.opacity(0.1))
+    }
+
     private var emptyStateView: some View {
         VStack(spacing: 16) {
-            Spacer().frame(height: 36)
+            Spacer().frame(height: 24)
 
             Image(systemName: "sparkles")
                 .font(.system(size: 46))
@@ -115,7 +238,7 @@ struct ChatView: View {
             Text("Xin chào! Mình là Gemini")
                 .font(.title2.weight(.bold))
 
-            Text("Bạn có thể chat trực tiếp tại đây, dùng bong bóng nổi ở góc màn hình, hoặc cài Chạm 2 lần mặt lưng để gọi mình ở bất kỳ app nào.")
+            Text("Hỗ trợ hỏi bằng chữ, giọng nói, hình ảnh, file PDF/Code và tra cứu Google thời gian thực.")
                 .font(.subheadline)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
@@ -144,31 +267,152 @@ struct ChatView: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.top, 8)
+            .padding(.top, 4)
         }
     }
 
     private var inputBar: some View {
-        HStack(alignment: .bottom, spacing: 10) {
-            TextField("Nhập tin nhắn cho Gemini...", text: $inputText, axis: .vertical)
+        VStack(spacing: 8) {
+            if selectedImageData != nil || !selectedAttachments.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        if let imageData = selectedImageData,
+                           let uiImage = UIImage(data: imageData) {
+                            ZStack(alignment: .topTrailing) {
+                                Image(uiImage: uiImage)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 64, height: 64)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                                Button {
+                                    selectedImageData = nil
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.system(size: 18))
+                                        .foregroundColor(.white)
+                                        .background(Circle().fill(Color.black.opacity(0.65)))
+                                }
+                                .offset(x: 5, y: -5)
+                            }
+                            .padding(.top, 5)
+                            .padding(.trailing, 5)
+                        }
+
+                        ForEach(selectedAttachments) { file in
+                            HStack(spacing: 6) {
+                                Image(systemName: file.iconName)
+                                    .foregroundColor(.blue)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(file.fileName)
+                                        .font(.caption.weight(.semibold))
+                                        .lineLimit(1)
+                                    Text(file.formattedSize)
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
+                                }
+                                Button {
+                                    selectedAttachments.removeAll { $0.id == file.id }
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .background(Color(.secondarySystemBackground))
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.top, 6)
+                }
+            }
+
+            HStack(alignment: .bottom, spacing: 6) {
+                PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                    Image(systemName: "photo.on.rectangle")
+                        .font(.system(size: 21))
+                        .foregroundColor(.blue)
+                        .frame(width: 32, height: 34)
+                }
+
+                Menu {
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                        Button {
+                            showCameraSheet = true
+                        } label: {
+                            Label("Chụp ảnh", systemImage: "camera")
+                        }
+                    }
+
+                    Button {
+                        showFileImporter = true
+                    } label: {
+                        Label("Đính kèm file PDF / Code", systemImage: "doc.badge.plus")
+                    }
+
+                    Button {
+                        if let pastedImage = UIPasteboard.general.image,
+                           let compressed = ImageUtils.compressForGemini(pastedImage) {
+                            selectedImageData = compressed
+                        } else {
+                            fileErrorMessage = "Bộ nhớ tạm hiện không có hình ảnh nào."
+                        }
+                    } label: {
+                        Label("Dán ảnh từ bộ nhớ tạm", systemImage: "doc.on.clipboard")
+                    }
+                } label: {
+                    Image(systemName: "plus.circle")
+                        .font(.system(size: 21))
+                        .foregroundColor(.blue)
+                        .frame(width: 30, height: 34)
+                }
+
+                TextField(
+                    voice.isListening ? "Đang nghe tiếng Việt..." : "Nhập tin nhắn...",
+                    text: $inputText,
+                    axis: .vertical
+                )
                 .lineLimit(1...5)
                 .focused($isInputFocused)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
                 .background(Color(.secondarySystemBackground))
                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
 
-            Button {
-                send(inputText)
-            } label: {
-                Image(systemName: "arrow.up.circle.fill")
-                    .font(.system(size: 34))
-                    .foregroundColor(canSend ? .blue : .gray.opacity(0.5))
+                Button {
+                    voice.toggleListening { spoken in
+                        inputText = spoken
+                    }
+                } label: {
+                    Image(systemName: voice.isListening ? "waveform.circle.fill" : "mic.circle.fill")
+                        .font(.system(size: 30))
+                        .foregroundColor(voice.isListening ? .red : .secondary)
+                }
+
+                if store.isSending {
+                    Button {
+                        store.stopGenerating()
+                    } label: {
+                        Image(systemName: "stop.circle.fill")
+                            .font(.system(size: 32))
+                            .foregroundColor(.red)
+                    }
+                } else {
+                    Button {
+                        send(inputText, imageData: selectedImageData, attachments: selectedAttachments)
+                    } label: {
+                        Image(systemName: "arrow.up.circle.fill")
+                            .font(.system(size: 32))
+                            .foregroundColor(canSend ? .blue : .gray.opacity(0.5))
+                    }
+                    .disabled(!canSend)
+                }
             }
-            .disabled(!canSend)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
         .background(Color(.systemBackground))
     }
 
@@ -177,6 +421,7 @@ struct ChatView: View {
             List {
                 ForEach(store.sessions) { session in
                     Button {
+                        store.stopGenerating()
                         store.activeSessionID = session.id
                         showHistorySheet = false
                     } label: {
@@ -222,27 +467,76 @@ struct ChatView: View {
     }
 
     private var canSend: Bool {
-        !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !store.isSending
+        (!inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || selectedImageData != nil
+            || !selectedAttachments.isEmpty)
+        && !store.isSending
     }
 
-    private func send(_ text: String) {
+    private func send(_ text: String, imageData: Data? = nil, attachments: [ChatAttachment] = []) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty || imageData != nil || !attachments.isEmpty else { return }
+        if voice.isListening {
+            voice.stopListening()
+        }
         inputText = ""
-        Task {
-            await store.sendMessage(trimmed)
+        selectedImageData = nil
+        selectedAttachments = []
+        store.sendMessage(trimmed, imageData: imageData, attachments: attachments)
+    }
+
+    private func handleFileImport(_ result: Result<[URL], Error>) {
+        switch result {
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer {
+                if accessed {
+                    url.stopAccessingSecurityScopedResource()
+                }
+            }
+
+            do {
+                let data = try Data(contentsOf: url)
+                guard data.count <= maxAttachmentBytes else {
+                    fileErrorMessage = "Tệp quá lớn (tối đa 15 MB)."
+                    return
+                }
+
+                let ext = url.pathExtension.lowercased()
+                let mimeType: String
+                if ext == "pdf" {
+                    mimeType = "application/pdf"
+                } else if let utType = UTType(filenameExtension: ext),
+                          let preferred = utType.preferredMIMEType {
+                    mimeType = preferred
+                } else {
+                    mimeType = "text/plain"
+                }
+
+                let attachment = ChatAttachment(
+                    fileName: url.lastPathComponent,
+                    mimeType: mimeType,
+                    data: data
+                )
+                selectedAttachments.append(attachment)
+                fileErrorMessage = nil
+            } catch {
+                fileErrorMessage = "Không đọc được tệp: \(error.localizedDescription)"
+            }
+
+        case .failure(let error):
+            fileErrorMessage = "Không thể mở tệp: \(error.localizedDescription)"
         }
     }
 
     private func scrollToBottom(proxy: ScrollViewProxy) {
-        if store.isSending {
+        if store.isWaitingFirstToken {
             withAnimation {
                 proxy.scrollTo("typing_indicator", anchor: .bottom)
             }
         } else if let lastID = store.activeSession?.messages.last?.id {
-            withAnimation {
-                proxy.scrollTo(lastID, anchor: .bottom)
-            }
+            proxy.scrollTo(lastID, anchor: .bottom)
         }
     }
 }
