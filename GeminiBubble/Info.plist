@@ -24,6 +24,8 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Gemini Bubble cần quyền truy cập Camera để bạn chụp ảnh và gửi cho Gemini phân tích.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Gemini Bubble cần quyền truy cập Thư viện và Album ảnh để bạn chọn hình ảnh gửi cho Gemini.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Gemini Bubble cần quyền truy cập Micro để bạn hỏi AI bằng giọng nói.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

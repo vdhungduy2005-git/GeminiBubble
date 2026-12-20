@@ -1,4 +1,3 @@
-import PhotosUI
 import SwiftUI
 import UIKit
 
@@ -11,7 +10,7 @@ struct FloatingChatBubbleOverlay: View {
     @State private var hasInitializedPosition = false
     @State private var dragOffset: CGSize = .zero
     @State private var quickInput: String = ""
-    @State private var quickPhotoItem: PhotosPickerItem?
+    @State private var showQuickPhotoSheet = false
     @State private var quickImageData: Data?
 
     private let bubbleSize: CGFloat = 58
@@ -219,7 +218,9 @@ struct FloatingChatBubbleOverlay: View {
                 }
 
                 HStack(spacing: 6) {
-                    PhotosPicker(selection: $quickPhotoItem, matching: .images) {
+                    Button {
+                        showQuickPhotoSheet = true
+                    } label: {
                         Image(systemName: "photo.on.rectangle")
                             .font(.system(size: 19))
                             .foregroundColor(.blue)
@@ -274,15 +275,10 @@ struct FloatingChatBubbleOverlay: View {
                 .padding(10)
             }
             .background(Color(.secondarySystemBackground))
-            .onChange(of: quickPhotoItem) { newItem in
-                guard let newItem else { return }
-                Task {
-                    if let data = try? await newItem.loadTransferable(type: Data.self) {
-                        let compressed = ImageUtils.compressDataForGemini(data)
-                        await MainActor.run {
-                            quickImageData = compressed
-                            quickPhotoItem = nil
-                        }
+            .sheet(isPresented: $showQuickPhotoSheet) {
+                PhotoLibraryPickerView(selectionLimit: 1) { images in
+                    if let first = images.first {
+                        quickImageData = first
                     }
                 }
             }

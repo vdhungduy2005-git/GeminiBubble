@@ -51,24 +51,32 @@ struct MessageBubbleView: View {
 
                     if let attachments = message.attachments, !attachments.isEmpty {
                         ForEach(attachments) { file in
-                            HStack(spacing: 8) {
-                                Image(systemName: file.iconName)
-                                    .font(.subheadline)
-                                    .foregroundColor(isUser ? .white : .blue)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(file.fileName)
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundColor(isUser ? .white : .primary)
-                                        .lineLimit(1)
-                                    Text(file.formattedSize)
-                                        .font(.caption2)
-                                        .foregroundColor(isUser ? .white.opacity(0.8) : .secondary)
+                            if file.isImage, let uiImage = UIImage(data: file.data) {
+                                Image(uiImage: uiImage)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(maxWidth: 230, maxHeight: 240)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            } else {
+                                HStack(spacing: 8) {
+                                    Image(systemName: file.iconName)
+                                        .font(.subheadline)
+                                        .foregroundColor(isUser ? .white : .blue)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(file.fileName)
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundColor(isUser ? .white : .primary)
+                                            .lineLimit(1)
+                                        Text(file.formattedSize)
+                                            .font(.caption2)
+                                            .foregroundColor(isUser ? .white.opacity(0.8) : .secondary)
+                                    }
                                 }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(isUser ? Color.white.opacity(0.18) : Color(.tertiarySystemBackground))
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(isUser ? Color.white.opacity(0.18) : Color(.tertiarySystemBackground))
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
                     }
 

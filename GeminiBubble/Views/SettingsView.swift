@@ -76,14 +76,15 @@ struct SettingsView: View {
 
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("3 phím tắt có sẵn để gắn vào AssistiveTouch hoặc Chạm mặt lưng:")
+                        Text("4 phím tắt có sẵn để gắn vào AssistiveTouch hoặc Chạm mặt lưng:")
                             .font(.subheadline.weight(.semibold))
 
                         Text("• \"Hỏi Gemini\": nhập câu hỏi (tùy chọn kèm ảnh) ngay trên mọi app.")
-                        Text("• \"Hỏi Gemini bằng ảnh\": gửi ảnh hoặc ảnh chụp màn hình để phân tích.")
-                        Text("• \"Hỏi Gemini từ bộ nhớ tạm\": tự động lấy chữ hoặc ảnh bạn vừa Copy để hỏi 1 chạm!")
+                        Text("• \"Hỏi Gemini bằng ảnh\": nhận 1 hoặc nhiều ảnh từ bước Chọn ảnh trong Album.")
+                        Text("• \"Hỏi Gemini ảnh mới nhất\": tự động lấy ảnh vừa chụp / chụp màn hình trong Album để hỏi 1 chạm!")
+                        Text("• \"Hỏi Gemini từ bộ nhớ tạm\": tự lấy chữ hoặc ảnh vừa Copy để hỏi 1 chạm!")
 
-                        Text("Vào Cài đặt iPhone → Trợ năng → Cảm ứng → AssistiveTouch (hoặc Chạm mặt sau) để gán phím tắt.")
+                        Text("Mẹo mở Album Ảnh trong Phím tắt: Mở app Phím tắt (Shortcuts) → dấu + → Thêm 2 bước: (1) Chọn ảnh → (2) Hỏi Gemini bằng ảnh.")
                             .padding(.top, 2)
                     }
                     .font(.footnote)
@@ -96,7 +97,7 @@ struct SettingsView: View {
                     HStack {
                         Text("Phiên bản")
                         Spacer()
-                        Text("v2.1 (generateContent mặc định)")
+                        Text("v2.2 (hỗ trợ Album ảnh)")
                             .foregroundColor(.secondary)
                     }
                     .font(.footnote)
