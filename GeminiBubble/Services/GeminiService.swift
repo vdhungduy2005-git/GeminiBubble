@@ -30,8 +30,8 @@ final class GeminiService {
 
     private init() {
         let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 45
-        config.timeoutIntervalForResource = 90
+        config.timeoutIntervalForRequest = 90
+        config.timeoutIntervalForResource = 120
         self.session = URLSession(configuration: config)
     }
 
@@ -47,7 +47,7 @@ final class GeminiService {
         }
 
         let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        let modelName = trimmedModel.isEmpty ? "gemini-2.5-flash" : trimmedModel
+        let modelName = trimmedModel.isEmpty ? "gemini-3.5-flash-lite" : trimmedModel
 
         guard let encodedModel = modelName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
               let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(encodedModel):generateContent") else {
@@ -62,10 +62,17 @@ final class GeminiService {
             )
         }
 
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "vi_VN")
+        formatter.timeZone = TimeZone.current
+        formatter.dateFormat = "EEEE, dd/MM/yyyy HH:mm (ZZZZ)"
+        let currentDateText = "Thời gian hiện tại trên thiết bị của người dùng là: \(formatter.string(from: Date()))."
+
         let trimmedSystem = systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        let systemInstruction: GeminiContent? = trimmedSystem.isEmpty
-            ? nil
-            : GeminiContent(role: nil, parts: [GeminiPart(text: trimmedSystem)])
+        let fullSystemPrompt = trimmedSystem.isEmpty
+            ? currentDateText
+            : "\(trimmedSystem)\n\n\(currentDateText)"
+        let systemInstruction = GeminiContent(role: nil, parts: [GeminiPart(text: fullSystemPrompt)])
 
         let requestBody = GeminiGenerateRequest(
             systemInstruction: systemInstruction,

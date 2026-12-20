@@ -22,7 +22,7 @@ struct AskGeminiIntent: AppIntent {
             return .result(value: msg, dialog: IntentDialog(stringLiteral: msg))
         }
 
-        let model = UserDefaults.standard.string(forKey: AppSettingsKeys.selectedModel) ?? "gemini-2.5-flash"
+        let model = UserDefaults.standard.string(forKey: AppSettingsKeys.selectedModel) ?? "gemini-3.5-flash-lite"
         let systemPrompt = UserDefaults.standard.string(forKey: AppSettingsKeys.systemPrompt)
             ?? "Bạn là trợ lý AI Gemini thân thiện, trả lời ngắn gọn, rõ ràng bằng tiếng Việt."
 

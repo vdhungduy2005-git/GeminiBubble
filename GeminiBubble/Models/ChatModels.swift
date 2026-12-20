@@ -53,19 +53,14 @@ struct GeminiModelOption: Identifiable, Hashable {
 
     static let presets: [GeminiModelOption] = [
         GeminiModelOption(
-            id: "gemini-2.5-flash",
-            displayName: "Gemini 2.5 Flash",
-            subtitle: "Nhanh, thông minh, phù hợp dùng hàng ngày (Khuyên dùng)"
+            id: "gemini-3.5-flash-lite",
+            displayName: "Gemini 3.5 Flash Lite",
+            subtitle: "Siêu nhanh, nhẹ, ít bị timeout (Khuyên dùng)"
         ),
         GeminiModelOption(
-            id: "gemini-2.5-pro",
-            displayName: "Gemini 2.5 Pro",
-            subtitle: "Suy luận sâu cho câu hỏi phức tạp & lập trình"
-        ),
-        GeminiModelOption(
-            id: "gemini-2.0-flash",
-            displayName: "Gemini 2.0 Flash",
-            subtitle: "Phản hồi siêu nhanh, ổn định"
+            id: "gemini-3.8-flash",
+            displayName: "Gemini 3.8 Flash",
+            subtitle: "Thông minh, cân bằng tốc độ & chất lượng"
         )
     ]
 }

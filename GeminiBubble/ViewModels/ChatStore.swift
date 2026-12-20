@@ -54,7 +54,7 @@ final class ChatStore: ObservableObject {
         self.sessionsURL = docs.appendingPathComponent("chat_sessions.json")
 
         self.apiKey = KeychainStore.loadAPIKey()
-        self.selectedModel = UserDefaults.standard.string(forKey: AppSettingsKeys.selectedModel) ?? "gemini-2.5-flash"
+        self.selectedModel = UserDefaults.standard.string(forKey: AppSettingsKeys.selectedModel) ?? "gemini-3.5-flash-lite"
         self.systemPrompt = UserDefaults.standard.string(forKey: AppSettingsKeys.systemPrompt)
             ?? "Bạn là trợ lý AI Gemini thân thiện, trả lời ngắn gọn, rõ ràng bằng tiếng Việt."
 
